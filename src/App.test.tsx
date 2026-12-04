@@ -174,8 +174,10 @@ describe('Lúmina W OS frontend', () => {
       'aria-current',
       'page',
     );
-    expect(screen.queryByText('VR')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Account' })).not.toBeInTheDocument();
+    expect(
+      screen.getAllByRole('button', { name: 'Valentina Ramirez Owner' }).length,
+    ).toBeGreaterThan(0);
+    expect(screen.getAllByRole('button', { name: 'Search the OS' }).length).toBe(1);
     await user.click(within(sidebar).getByRole('button', { name: 'Collapse sidebar' }));
     expect(within(sidebar).getByRole('link', { name: 'Products' })).toHaveAttribute(
       'href',
@@ -194,8 +196,10 @@ describe('Lúmina W OS frontend', () => {
     await user.click(themeToggle);
     expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
 
-    expect(screen.queryByRole('button', { name: 'Cuenta' })).not.toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: 'Valentina Ramirez' }).length).toBeGreaterThan(0);
+    expect(
+      screen.getAllByRole('button', { name: 'Valentina Ramirez Propietaria' }).length,
+    ).toBeGreaterThan(0);
+    expect(screen.getAllByRole('button', { name: 'Buscar en el OS' }).length).toBe(1);
   });
 
   it('lists the app routes in the navbar menu when the sidebar is hidden', async () => {
@@ -222,15 +226,33 @@ describe('Lúmina W OS frontend', () => {
     renderApp(['/']);
 
     await screen.findByRole('heading', { name: 'Home' });
-    const [account] = screen.getAllByRole('button', { name: 'Valentina Ramirez' });
+    const [account] = screen.getAllByRole('button', { name: 'Valentina Ramirez Owner' });
     await user.click(account);
-    const [menu] = screen.getAllByRole('menu', { name: 'Valentina Ramirez' });
+    const [menu] = screen.getAllByRole('menu', { name: 'Valentina Ramirez Owner' });
     expect(within(menu).getByRole('menuitem', { name: 'Sign out' })).toHaveClass(
       'w-menu__item--danger',
     );
     await user.click(within(menu).getByRole('menuitem', { name: 'Profile' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Profile' })).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('searches the modules the person can open and goes to the result', async () => {
+    stubSignedInFetch();
+    mockViewport(true);
+    const user = userEvent.setup();
+    renderApp(['/']);
+
+    await screen.findByRole('heading', { name: 'Home' });
+    await user.click(screen.getByRole('button', { name: 'Search the OS' }));
+    const field = screen.getByRole('combobox');
+    await user.type(field, 'integrat');
+    const [result] = screen.getAllByRole('option');
+    expect(result).toHaveTextContent('Integrations');
+    await user.keyboard('{Enter}');
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Integrations' }),
+    ).toBeInTheDocument();
   });
 
   it('signs out from the account menu', async () => {
@@ -240,9 +262,9 @@ describe('Lúmina W OS frontend', () => {
     renderApp(['/']);
 
     await screen.findByRole('heading', { name: 'Home' });
-    const [account] = screen.getAllByRole('button', { name: 'Valentina Ramirez' });
+    const [account] = screen.getAllByRole('button', { name: 'Valentina Ramirez Owner' });
     await user.click(account);
-    const [menu] = screen.getAllByRole('menu', { name: 'Valentina Ramirez' });
+    const [menu] = screen.getAllByRole('menu', { name: 'Valentina Ramirez Owner' });
     await user.click(within(menu).getByRole('menuitem', { name: 'Sign out' }));
     await waitFor(() =>
       expect(vi.mocked(fetch)).toHaveBeenCalledWith(
