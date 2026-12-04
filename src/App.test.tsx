@@ -206,6 +206,23 @@ describe('Lúmina W OS frontend', () => {
     );
   });
 
+  it('folds sidebar groups and keeps the current one open', async () => {
+    stubSignedInFetch();
+    mockViewport(true);
+    const user = userEvent.setup();
+    renderApp(['/']);
+
+    const sidebar = await screen.findByRole('navigation', { name: 'Sidebar' });
+    expect(within(sidebar).getByRole('button', { name: 'Direction' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    const technology = within(sidebar).getByRole('button', { name: 'Technology' });
+    expect(technology).toHaveAttribute('aria-expanded', 'false');
+    await user.click(technology);
+    expect(technology).toHaveAttribute('aria-expanded', 'true');
+  });
+
   it('opens the account menu with profile and sign out', async () => {
     stubSignedInFetch();
     mockViewport(true);

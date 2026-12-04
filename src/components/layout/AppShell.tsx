@@ -153,6 +153,7 @@ export function AppShell() {
           brand={brand}
           collapseLabel={t.nav.collapseSidebar}
           expandLabel={t.nav.expandSidebar}
+          collapsibleGroups
         />
       </div>
 
