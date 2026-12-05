@@ -1,33 +1,26 @@
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { pageLoaderTiming } from '@lumina-w/w-ui';
+import { useEffect, useState } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AppShell } from './components/layout/AppShell';
+import { LoadingPage } from './components/layout/LoadingPage';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
-import { LanguageProvider, useLanguage } from './contexts/LanguageContext';
+import { LanguageProvider } from './contexts/LanguageContext';
 import { ThemeProvider } from './contexts/ThemeContext';
-import { ClientsPage } from './pages/ClientsPage';
-import { DashboardPage } from './pages/DashboardPage';
-import { IntegrationsPage } from './pages/IntegrationsPage';
+import { ModulePage } from './components/layout/ModulePage';
+import { legacyRedirects, modules } from './navigation';
+import { AccountStatusPage } from './pages/AccountStatusPage';
+import { InvitePage } from './pages/InvitePage';
 import { LoginPage } from './pages/LoginPage';
 import { MfaSetupPage } from './pages/MfaSetupPage';
 import { MfaVerifyPage } from './pages/MfaVerifyPage';
-import { OpportunitiesPage } from './pages/OpportunitiesPage';
-import { ProcessesPage } from './pages/ProcessesPage';
 import { ProductDetailPage } from './pages/ProductDetailPage';
-import { ProductsPage } from './pages/ProductsPage';
+import { HandbookPage } from './pages/HandbookPage';
 import { ProfilePage } from './pages/ProfilePage';
-import { PublicCatalogPage } from './pages/PublicCatalogPage';
-import { ServicesPage } from './pages/ServicesPage';
-import { ToolsPage } from './pages/ToolsPage';
 
 function ProtectedShell() {
   const { auth, loading } = useAuth();
-  const { t } = useLanguage();
-
   if (loading) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-canvas text-sm text-fg-muted">
-        {t.common.loading}
-      </div>
-    );
+    return <LoadingPage />;
   }
   if (!auth.authenticated) {
     return <Navigate to="/login" replace />;
@@ -35,30 +28,61 @@ function ProtectedShell() {
   if (!auth.mfa_verified) {
     return <Navigate to={auth.mfa_enrolled ? '/mfa/verify' : '/mfa/setup'} replace />;
   }
+  const status = auth.user?.account_status;
+  if (status === 'pending' || status === 'rejected' || status === 'suspended') {
+    return <AccountStatusPage status={status} />;
+  }
   return <AppShell />;
 }
 
 export function AppRoutes() {
+  const { loading } = useAuth();
+  const location = useLocation();
+  const [navigating, setNavigating] = useState(false);
+
+  useEffect(() => {
+    const show = window.setTimeout(() => setNavigating(true), 0);
+    const hide = window.setTimeout(() => setNavigating(false), pageLoaderTiming.minimum);
+    return () => {
+      window.clearTimeout(show);
+      window.clearTimeout(hide);
+    };
+  }, [location.pathname]);
+
+  if (loading) return <LoadingPage />;
+
   return (
-    <Routes>
-      <Route path="/login" element={<LoginPage />} />
-      <Route path="/mfa/setup" element={<MfaSetupPage />} />
-      <Route path="/mfa/verify" element={<MfaVerifyPage />} />
-      <Route element={<ProtectedShell />}>
-        <Route path="/" element={<DashboardPage />} />
-        <Route path="/products" element={<ProductsPage />} />
-        <Route path="/products/:id" element={<ProductDetailPage />} />
-        <Route path="/services" element={<ServicesPage />} />
-        <Route path="/public-catalog" element={<PublicCatalogPage />} />
-        <Route path="/clients" element={<ClientsPage />} />
-        <Route path="/opportunities" element={<OpportunitiesPage />} />
-        <Route path="/integrations" element={<IntegrationsPage />} />
-        <Route path="/processes" element={<ProcessesPage />} />
-        <Route path="/tools" element={<ToolsPage />} />
-        <Route path="/profile" element={<ProfilePage />} />
-      </Route>
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+    <>
+      <LoadingPage active={navigating} />
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/mfa/setup" element={<MfaSetupPage />} />
+        <Route path="/mfa/verify" element={<MfaVerifyPage />} />
+        <Route path="/invite/:token" element={<InvitePage />} />
+        <Route element={<ProtectedShell />}>
+          {modules.flatMap((module) =>
+            [module.path, ...(module.tabs ?? []).map((tab) => tab.path)]
+              .filter((path, index, paths) => paths.indexOf(path) === index)
+              .map((path) => (
+                <Route
+                  key={path}
+                  path={path}
+                  element={<ModulePage key={module.key} moduleKey={module.key} />}
+                />
+              )),
+          )}
+          <Route path="/services/:slug" element={<ModulePage moduleKey="products" />} />
+          <Route path="/products/:slug" element={<ProductDetailPage />} />
+          {Object.entries(legacyRedirects).map(([from, to]) => (
+            <Route key={from} path={from} element={<Navigate to={to} replace />} />
+          ))}
+          <Route path="/profile" element={<ProfilePage />} />
+          <Route path="/handbook" element={<HandbookPage />} />
+          <Route path="/handbook/:slug" element={<HandbookPage />} />
+        </Route>
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </>
   );
 }
 

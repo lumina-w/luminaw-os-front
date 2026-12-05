@@ -1,23 +1,41 @@
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Button } from '@lumina-w/w-ui';
+import { Button, Field, Input, Notice } from '@lumina-w/w-ui';
+import { AuthLayout } from '../components/layout/AuthLayout';
 import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { ApiError, apiRequest } from '../lib/api';
 import type { AuthState } from '../types/api';
 
 export function MfaVerifyPage() {
-  const { setAuthState } = useAuth();
+  const { logout, setAuthState } = useAuth();
   const { t } = useLanguage();
   const navigate = useNavigate();
 
   const [token, setToken] = useState('');
-  const [error, setError] = useState('');
+  const [error, setError] = useState<'invalidCode' | 'verifyError' | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const [signOutFailed, setSignOutFailed] = useState(false);
+  const validCode = /^[0-9]{6}$/.test(token);
+
+  async function handleSignOut() {
+    setSigningOut(true);
+    setSignOutFailed(false);
+    try {
+      await logout();
+      navigate('/login', { replace: true });
+    } catch {
+      setSignOutFailed(true);
+    } finally {
+      setSigningOut(false);
+    }
+  }
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    setError('');
+    if (!validCode || submitting) return;
+    setError(null);
     setSubmitting(true);
     try {
       const next = await apiRequest<AuthState>('/api/v1/auth/mfa/verify/', {
@@ -27,54 +45,53 @@ export function MfaVerifyPage() {
       setAuthState(next);
       navigate('/', { replace: true });
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Invalid verification code.');
+      setError(err instanceof ApiError && err.status === 400 ? 'invalidCode' : 'verifyError');
     } finally {
       setSubmitting(false);
     }
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-canvas px-4 py-12">
-      <div className="w-full max-w-sm rounded-2xl border border-border bg-surface p-6 shadow-sm">
-        <h1 className="font-display text-lg font-bold text-fg">{t.auth.mfaVerifyTitle}</h1>
-        <p className="mt-1 text-xs text-fg-muted">{t.auth.mfaVerifySubtitle}</p>
-
-        <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-          {error && (
-            <div className="rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger">
-              {error}
+    <AuthLayout title={t.auth.mfaVerifyTitle} description={t.auth.mfaVerifySubtitle}>
+      <form className="mfa-code-form" onSubmit={handleSubmit}>
+        <Field label={t.auth.codeLabel} error={error ? t.auth[error] : undefined} required>
+          {(control) => (
+            <div className="mfa-code-form__row">
+              <Input
+                {...control}
+                name="token"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                pattern="[0-9]{6}"
+                maxLength={6}
+                value={token}
+                onChange={(event) => setToken(event.target.value.replace(/[^0-9]/g, ''))}
+              />
+              <Button
+                type="submit"
+                icon="arrow-right"
+                loading={submitting}
+                disabled={!validCode}
+                disabledReason={t.common.completeCode}
+                loadingLabel={t.auth.verifying}
+              >
+                {t.auth.verify}
+              </Button>
             </div>
           )}
-
-          <div>
-            <label htmlFor="totp-verify" className="mb-1 block text-xs font-medium text-fg">
-              {t.auth.codeLabel}
-            </label>
-            <input
-              id="totp-verify"
-              type="text"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              maxLength={6}
-              required
-              value={token}
-              onChange={(e) => setToken(e.target.value)}
-              className="os-input font-mono tracking-widest"
-            />
-          </div>
-
-          <Button
-            type="submit"
-            variant="primary"
-            icon="shield-check"
-            loading={submitting}
-            loadingLabel={t.auth.verifying}
-            className="w-full justify-center"
-          >
-            {t.auth.verify}
-          </Button>
-        </form>
-      </div>
-    </div>
+        </Field>
+      </form>
+      {signOutFailed && <Notice tone="danger">{t.profile.signOutError}</Notice>}
+      <Button
+        type="button"
+        variant="tertiary"
+        className="justify-self-start"
+        loading={signingOut}
+        loadingLabel={t.profile.signingOut}
+        onClick={handleSignOut}
+      >
+        {t.nav.signOut}
+      </Button>
+    </AuthLayout>
   );
 }
