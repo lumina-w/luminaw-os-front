@@ -1,265 +1,278 @@
-import { useEffect, useRef, useState } from 'react';
-import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
-  Activity,
-  BookOpen,
-  Briefcase,
-  Globe,
-  Home,
-  Layers,
-  LogOut,
-  Menu,
-  Moon,
-  Package,
-  Sun,
-  TrendingUp,
-  User,
-  Users,
-  Wrench,
-  X,
-} from 'lucide-react';
+  Breadcrumbs,
+  Logo,
+  ModuleSearch,
+  type ModuleSearchItem,
+  Navbar,
+  type NavbarLink,
+  Sidebar,
+  internalNavigation,
+  type SidebarGroup,
+  type SidebarItem,
+} from '@lumina-w/w-ui';
+import brandMark from '@lumina-w/w-ui/brands/lumina-w/icon-192.png';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useTheme } from '../../contexts/ThemeContext';
-
-interface NavItem {
-  to: string;
-  label: string;
-  icon: typeof Home;
-  end?: boolean;
-  adminOnly?: boolean;
-}
-
-interface NavGroup {
-  title: string;
-  items: NavItem[];
-}
+import { useBreakpoint } from '../../hooks/useBreakpoint';
+import { apiRequest } from '../../lib/api';
+import { moduleByKey, moduleForPath, navigationGroups } from '../../navigation';
+import type { HandbookArticle } from '../../types/api';
+import { LoadingPage } from './LoadingPage';
 
 export function AppShell() {
   const { auth, logout } = useAuth();
-  const { locale, t, toggleLocale } = useLanguage();
+  const { t, locale, toggleLocale } = useLanguage();
   const { theme, toggleTheme } = useTheme();
+  const { pathname } = useLocation();
   const navigate = useNavigate();
+  const sidebarVisible = useBreakpoint('lg');
+  const [changingPreference, setChangingPreference] = useState(false);
+  const preferenceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [detail, setDetail] = useState<{ path: string; name: string } | null>(null);
+  const segments = pathname.split('/').filter(Boolean);
+  const section = segments[0];
+  const slug = segments[1];
 
-  const [mobileOpen, setMobileOpen] = useState(false);
-  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement | null>(null);
+  useEffect(
+    () => () => {
+      if (preferenceTimer.current) clearTimeout(preferenceTimer.current);
+    },
+    [],
+  );
+
+  function changePreference(change: () => void) {
+    if (preferenceTimer.current) clearTimeout(preferenceTimer.current);
+    setChangingPreference(true);
+    change();
+    preferenceTimer.current = setTimeout(() => setChangingPreference(false), 500);
+  }
 
   useEffect(() => {
-    function handleOutsideClick(event: MouseEvent) {
-      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
-        setProfileMenuOpen(false);
-      }
-    }
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
-        setProfileMenuOpen(false);
-        setMobileOpen(false);
-      }
-    }
-    document.addEventListener('mousedown', handleOutsideClick);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', handleOutsideClick);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, []);
+    if (!slug || (section !== 'products' && section !== 'services')) return;
+    const request = new AbortController();
+    apiRequest<{ slug: string; name: string }[]>(`/api/v1/${section}/`, { signal: request.signal })
+      .then((items) => {
+        const item = items.find((entry) => entry.slug === slug);
+        if (item && !request.signal.aborted) setDetail({ path: pathname, name: item.name });
+      })
+      .catch(() => {});
+    return () => request.abort();
+  }, [pathname, section, slug]);
 
-  const canViewIntegrations = Boolean(auth.user?.permissions.can_view_integrations);
+  useEffect(() => {
+    if (!slug || section !== 'handbook') return;
+    const request = new AbortController();
+    apiRequest<HandbookArticle>(`/api/v1/handbook/articles/${slug}/`, { signal: request.signal })
+      .then((article) => {
+        if (request.signal.aborted) return;
+        const name = locale === 'es' ? article.title_es : article.title_en;
+        setDetail({ path: pathname, name });
+      })
+      .catch(() => {});
+    return () => request.abort();
+  }, [pathname, section, slug, locale]);
 
-  const navGroups: NavGroup[] = [
+  const currentModule = moduleForPath(pathname);
+  const isHome = pathname === '/';
+  const detailCrumb = slug && ['products', 'services', 'handbook'].includes(section);
+  const breadcrumbs = isHome
+    ? [{ label: t.nav.home }]
+    : [
+        { label: t.nav.home, href: '/' },
+        ...(currentModule
+          ? [
+              {
+                label: t.shell.modules[currentModule.key].label,
+                ...(pathname !== currentModule.path ? { href: currentModule.path } : {}),
+              },
+            ]
+          : section === 'profile'
+            ? [{ label: t.nav.profile }]
+            : section === 'handbook'
+              ? [{ label: t.nav.handbook, ...(slug ? { href: '/handbook' } : {}) }]
+              : []),
+        ...(detailCrumb
+          ? [{ label: detail?.path === pathname ? detail.name : slug.replaceAll('-', ' ') }]
+          : []),
+      ];
+
+  const groups: SidebarGroup[] = navigationGroups
+    .map((group) => ({
+      label: t.shell.groups[group.key],
+      items: group.modules
+        .map(moduleByKey)
+        .filter((module) => !module.visible || module.visible(auth.user))
+        .map((module): SidebarItem => {
+          const item = {
+            href: module.path,
+            label: t.shell.modules[module.key].label,
+            icon: module.icon,
+            current: currentModule?.key === module.key,
+          };
+          return module.plannedPhase
+            ? {
+                ...item,
+                badge: t.shell.plannedBadge,
+                disabled: true,
+                disabledReason: t.shell.plannedReason.replace(
+                  '{phase}',
+                  String(module.plannedPhase),
+                ),
+              }
+            : item;
+        }),
+    }))
+    .filter((group) => group.items.length > 0);
+  // The handbook is always in the navbar; below `lg` the sidebar is hidden, so the menu also carries its routes.
+  const handbookLink: NavbarLink = {
+    href: '/handbook',
+    label: t.nav.handbook,
+    current: section === 'handbook',
+  };
+  const navbarLinks: NavbarLink[] = sidebarVisible
+    ? [handbookLink]
+    : [
+        ...groups.flatMap((group) =>
+          group.items
+            .filter((item) => !item.disabled)
+            .map(({ href, label, current }) => ({ href, label, current })),
+        ),
+        handbookLink,
+      ];
+
+  const search = t.shell.search;
+  const searchItems: ModuleSearchItem[] = [
+    ...navigationGroups
+      .flatMap((group) => group.modules.map(moduleByKey))
+      .filter((module) => !module.plannedPhase && (!module.visible || module.visible(auth.user)))
+      .flatMap((module) => {
+        const copy = t.shell.modules[module.key];
+        return [
+          {
+            id: module.key,
+            label: copy.label,
+            category: search.module,
+            icon: module.icon,
+            href: module.path,
+            primary: true,
+          },
+          ...(module.tabs ?? [])
+            .filter((tab) => !tab.visible || tab.visible(auth.user))
+            .map((tab) => ({
+              id: `${module.key}-${tab.value}`,
+              label: `${copy.label} > ${copy.tabs?.[tab.value]?.label ?? tab.value}`,
+              category: search.section,
+              icon: tab.icon,
+              href: tab.path,
+              keywords: copy.tabs?.[tab.value]?.description,
+            })),
+        ];
+      }),
     {
-      title: t.nav.overview,
-      items: [{ to: '/', label: t.nav.home, icon: Home, end: true }],
+      id: 'handbook',
+      label: t.nav.handbook,
+      category: search.module,
+      icon: 'article',
+      href: '/handbook',
+      primary: true,
     },
     {
-      title: t.nav.portfolio,
-      items: [
-        { to: '/products', label: t.nav.products, icon: Package },
-        { to: '/services', label: t.nav.services, icon: Briefcase },
-        { to: '/public-catalog', label: t.nav.publicCatalog, icon: Layers },
-      ],
-    },
-    {
-      title: t.nav.commercial,
-      items: [
-        { to: '/clients', label: t.nav.clients, icon: Users },
-        { to: '/opportunities', label: t.nav.sales, icon: TrendingUp },
-      ],
-    },
-    {
-      title: t.nav.operations,
-      items: [
-        { to: '/integrations', label: t.nav.integrations, icon: Activity, adminOnly: true },
-        { to: '/processes', label: t.nav.processes, icon: BookOpen },
-        { to: '/tools', label: t.nav.tools, icon: Wrench },
-      ],
+      id: 'profile',
+      label: t.nav.profile,
+      category: search.account,
+      icon: 'user',
+      href: '/profile',
     },
   ];
 
-  async function handleSignOut() {
-    setProfileMenuOpen(false);
-    await logout();
-    navigate('/login', { replace: true });
+  function handleNavClick(event: MouseEvent) {
+    const destination = internalNavigation(event);
+    if (destination) {
+      event.preventDefault();
+      navigate(destination.pathname + destination.search + destination.hash);
+    }
   }
 
-  const sidebarContent = (
-    <div className="flex h-full flex-col overflow-hidden bg-surface border-r border-border">
-      <div className="flex h-14 shrink-0 items-center justify-between border-b border-border px-4">
-        <Link
-          to="/"
-          className="flex items-center gap-2.5 font-display text-base font-bold tracking-tight text-fg"
-        >
-          <span className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-action text-xs font-extrabold text-on-action">
-            W
-          </span>
-          <span>{t.brand}</span>
-        </Link>
-        <button
-          type="button"
-          onClick={() => setMobileOpen(false)}
-          className="rounded-md p-1.5 text-fg-muted hover:bg-subtle hover:text-fg md:hidden"
-          aria-label={t.common.close}
-        >
-          <X className="h-4 w-4" />
-        </button>
-      </div>
+  async function signOut() {
+    try {
+      await logout();
+      navigate('/login', { replace: true });
+    } catch {
+      // The profile page explains the failure and offers sign out again.
+      navigate('/profile', { state: { signOutFailed: true } });
+    }
+  }
 
-      <nav className="flex flex-1 flex-col gap-3.5 overflow-hidden px-3 py-3" aria-label="Sidebar">
-        {navGroups.map((group) => {
-          const visibleItems = group.items.filter((item) => !item.adminOnly || canViewIntegrations);
-          if (visibleItems.length === 0) return null;
-          return (
-            <div key={group.title} className="space-y-0.5">
-              <p className="px-2.5 pb-0.5 text-[11px] font-semibold uppercase tracking-wider text-fg-muted">
-                {group.title}
-              </p>
-              {visibleItems.map((item) => {
-                const IconComp = item.icon;
-                return (
-                  <NavLink
-                    key={item.to}
-                    to={item.to}
-                    end={item.end}
-                    onClick={() => setMobileOpen(false)}
-                    className={({ isActive }) =>
-                      `flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm font-medium transition-colors ${
-                        isActive
-                          ? 'bg-accent-subtle text-accent-text'
-                          : 'text-fg-muted hover:bg-subtle hover:text-fg'
-                      }`
-                    }
-                  >
-                    <IconComp className="h-4 w-4 shrink-0" />
-                    <span className="truncate">{item.label}</span>
-                  </NavLink>
-                );
-              })}
-            </div>
-          );
-        })}
-      </nav>
-    </div>
+  const user = auth.user;
+  const brand = (
+    <Logo brand="lumina-w" src={brandMark} product={t.productName} href="/" size="sm" />
   );
 
   return (
     <div className="flex min-h-screen bg-canvas text-fg">
-      {/* Desktop fixed non-scrolling sidebar */}
-      <aside className="hidden w-60 shrink-0 md:sticky md:top-0 md:block md:h-screen">
-        {sidebarContent}
-      </aside>
+      <LoadingPage active={changingPreference} />
+      <div
+        className="hidden shrink-0 lg:sticky lg:top-0 lg:block lg:max-h-dvh lg:overflow-y-auto"
+        onClick={handleNavClick}
+      >
+        <Sidebar
+          label={t.nav.sidebar}
+          groups={groups}
+          brand={brand}
+          collapseLabel={t.nav.collapseSidebar}
+          expandLabel={t.nav.expandSidebar}
+        />
+      </div>
 
-      {/* Mobile drawer */}
-      {mobileOpen && (
-        <div className="fixed inset-0 z-50 flex md:hidden">
-          <div
-            className="fixed inset-0 bg-scrim"
-            onClick={() => setMobileOpen(false)}
-            aria-hidden="true"
-          />
-          <aside className="relative z-10 h-full w-64">{sidebarContent}</aside>
-        </div>
-      )}
-
-      {/* Main area */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-border bg-header px-4 backdrop-blur-sm md:px-6">
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => setMobileOpen(true)}
-              className="rounded-md p-1.5 text-fg-muted hover:bg-subtle hover:text-fg md:hidden"
-              aria-label={t.topbar.openMenu}
-            >
-              <Menu className="h-5 w-5" />
-            </button>
-            <span className="text-sm font-medium text-fg-muted md:hidden">{t.brand}</span>
+        <div className="sticky top-0 z-(--w-z-index-header)" onClick={handleNavClick}>
+          <Navbar
+            brand={<div className="lg:hidden">{brand}</div>}
+            links={navbarLinks}
+            label={t.topbar.navigation}
+            openLabel={t.topbar.openMenu}
+            closeLabel={t.topbar.closeMenu}
+            account={{
+              label: t.topbar.accountMenu,
+              ...(user && {
+                identity: {
+                  name: user.full_name || user.username,
+                  detail: t.profile.roles[user.role ?? 'user'],
+                  src: user.photo_url ?? undefined,
+                },
+              }),
+              items: [
+                { label: t.nav.profile, href: '/profile' },
+                { label: t.nav.signOut, danger: true, onSelect: signOut },
+              ],
+            }}
+            search={
+              <ModuleSearch
+                items={searchItems}
+                label={search.label}
+                placeholder={search.placeholder}
+                resultsLabel={search.results}
+                emptyTitle={(query) => search.empty.replace('{query}', query)}
+                emptyDescription={search.emptyHint}
+              />
+            }
+            language={{ ...t.topbar.targetLanguage, onClick: () => changePreference(toggleLocale) }}
+            theme={{
+              value: theme,
+              label: t.topbar.toggleTheme,
+              onChange: () => changePreference(toggleTheme),
+            }}
+          />
+        </div>
+
+        <main className="mx-auto w-full max-w-(--w-layout-container) flex-1 px-(--w-space-4) py-(--w-space-6) md:px-(--w-space-8)">
+          <div className="mb-(--w-space-4)" onClick={handleNavClick}>
+            <Breadcrumbs items={breadcrumbs} label={t.nav.breadcrumbs} />
           </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={toggleTheme}
-              title={t.topbar.toggleTheme}
-              aria-label={t.topbar.toggleTheme}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-surface text-fg-muted transition-colors hover:bg-subtle hover:text-fg"
-            >
-              {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            </button>
-
-            <button
-              type="button"
-              onClick={toggleLocale}
-              title={t.topbar.switchLanguage}
-              aria-label={t.topbar.switchLanguage}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 text-xs font-semibold uppercase text-fg-muted transition-colors hover:bg-subtle hover:text-fg"
-            >
-              <Globe className="h-3.5 w-3.5" />
-              <span>{locale.toUpperCase()}</span>
-            </button>
-
-            <div className="relative" ref={menuRef}>
-              <button
-                type="button"
-                onClick={() => setProfileMenuOpen((open) => !open)}
-                aria-label={t.topbar.accountMenu}
-                aria-expanded={profileMenuOpen}
-                className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-action text-xs font-bold text-on-action transition-opacity hover:opacity-90"
-              >
-                {auth.user?.initials || 'OS'}
-              </button>
-
-              {profileMenuOpen && (
-                <div className="absolute right-0 mt-2 w-56 rounded-xl border border-border bg-surface p-1.5 shadow-lg">
-                  <div className="border-b border-border px-3 py-2">
-                    <p className="truncate text-sm font-semibold text-fg">{auth.user?.full_name}</p>
-                    <p className="truncate text-xs text-fg-muted">
-                      {auth.user?.email || auth.user?.username}
-                    </p>
-                  </div>
-                  <Link
-                    to="/profile"
-                    onClick={() => setProfileMenuOpen(false)}
-                    className="mt-1 flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-fg transition-colors hover:bg-subtle"
-                  >
-                    <User className="h-4 w-4 text-fg-muted" />
-                    <span>{t.nav.profile}</span>
-                  </Link>
-                  <button
-                    type="button"
-                    onClick={handleSignOut}
-                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-danger transition-colors hover:bg-subtle"
-                  >
-                    <LogOut className="h-4 w-4" />
-                    <span>{t.nav.signOut}</span>
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-        </header>
-
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 md:px-8">
+          <h1 className="w-sr-only">{breadcrumbs[breadcrumbs.length - 1].label}</h1>
           <Outlet />
         </main>
       </div>

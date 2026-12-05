@@ -1,6 +1,8 @@
+import { LoadingPage } from '../components/layout/LoadingPage';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Button } from '@lumina-w/w-ui';
+import { Button, Code, Field, Figure, Input, Notice, Text } from '@lumina-w/w-ui';
+import { AuthLayout } from '../components/layout/AuthLayout';
 import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { ApiError, apiRequest } from '../lib/api';
@@ -12,9 +14,11 @@ export function MfaSetupPage() {
   const navigate = useNavigate();
 
   const [setup, setSetup] = useState<MfaSetupPayload | null>(null);
+  const [setupFailed, setSetupFailed] = useState(false);
   const [token, setToken] = useState('');
-  const [error, setError] = useState('');
+  const [error, setError] = useState<'invalidCode' | 'verifyError' | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const validCode = /^[0-9]{6}$/.test(token);
 
   useEffect(() => {
     let active = true;
@@ -22,8 +26,8 @@ export function MfaSetupPage() {
       .then((data) => {
         if (active) setSetup(data);
       })
-      .catch((err) => {
-        if (active) setError(err instanceof ApiError ? err.message : 'Unable to load MFA setup.');
+      .catch(() => {
+        if (active) setSetupFailed(true);
       });
     return () => {
       active = false;
@@ -32,7 +36,8 @@ export function MfaSetupPage() {
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    setError('');
+    if (!validCode || submitting) return;
+    setError(null);
     setSubmitting(true);
     try {
       const next = await apiRequest<AuthState>('/api/v1/auth/mfa/setup/', {
@@ -42,69 +47,62 @@ export function MfaSetupPage() {
       setAuthState(next);
       navigate('/', { replace: true });
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Invalid verification code.');
+      setError(err instanceof ApiError && err.status === 400 ? 'invalidCode' : 'verifyError');
     } finally {
       setSubmitting(false);
     }
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-canvas px-4 py-12">
-      <div className="w-full max-w-md rounded-2xl border border-border bg-surface p-6 shadow-sm">
-        <h1 className="font-display text-lg font-bold text-fg">{t.auth.mfaSetupTitle}</h1>
-        <p className="mt-1 text-xs text-fg-muted">{t.auth.mfaSetupSubtitle}</p>
-
-        {setup && (
-          <div className="my-5 flex flex-col items-center gap-3">
-            <div
-              className="rounded-xl border border-border bg-white p-3"
-              dangerouslySetInnerHTML={{ __html: setup.qr_svg }}
+    <AuthLayout title={t.auth.mfaSetupTitle} description={t.auth.mfaSetupSubtitle}>
+      {setup ? (
+        <>
+          <div className="grid justify-items-center gap-(--w-space-3)">
+            <Figure
+              className="w-full bg-(--w-palette-white) sm:w-1/2"
+              src={`data:image/svg+xml,${encodeURIComponent(setup.qr_svg)}`}
+              alt={t.auth.mfaQrAlt}
+              ratio="1/1"
+              loading="eager"
             />
-            <div className="w-full rounded-lg bg-subtle px-3 py-2 text-center">
-              <span className="block text-[11px] uppercase tracking-wider text-fg-muted">
-                {t.auth.mfaManualKey}
-              </span>
-              <code className="font-mono text-xs text-fg">{setup.secret}</code>
-            </div>
+            <Text className="min-w-0 break-all">
+              {t.auth.mfaManualKey} <Code>{setup.secret}</Code>
+            </Text>
           </div>
-        )}
-
-        <form onSubmit={handleSubmit} className="space-y-4">
-          {error && (
-            <div className="rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger">
-              {error}
-            </div>
-          )}
-
-          <div>
-            <label htmlFor="totp" className="mb-1 block text-xs font-medium text-fg">
-              {t.auth.codeLabel}
-            </label>
-            <input
-              id="totp"
-              type="text"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              maxLength={6}
-              required
-              value={token}
-              onChange={(e) => setToken(e.target.value)}
-              className="os-input font-mono tracking-widest"
-            />
-          </div>
-
-          <Button
-            type="submit"
-            variant="primary"
-            icon="shield-check"
-            loading={submitting}
-            loadingLabel={t.auth.verifying}
-            className="w-full justify-center"
-          >
-            {t.auth.verify}
-          </Button>
-        </form>
-      </div>
-    </div>
+          <form className="mfa-code-form" onSubmit={handleSubmit}>
+            <Field label={t.auth.codeLabel} error={error ? t.auth[error] : undefined} required>
+              {(control) => (
+                <div className="mfa-code-form__row">
+                  <Input
+                    {...control}
+                    name="token"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    pattern="[0-9]{6}"
+                    maxLength={6}
+                    value={token}
+                    onChange={(event) => setToken(event.target.value.replace(/[^0-9]/g, ''))}
+                  />
+                  <Button
+                    type="submit"
+                    icon="arrow-right"
+                    loading={submitting}
+                    disabled={!validCode}
+                    disabledReason={t.common.completeCode}
+                    loadingLabel={t.auth.verifying}
+                  >
+                    {t.auth.verify}
+                  </Button>
+                </div>
+              )}
+            </Field>
+          </form>
+        </>
+      ) : setupFailed ? (
+        <Notice tone="danger">{t.auth.mfaSetupError}</Notice>
+      ) : (
+        <LoadingPage />
+      )}
+    </AuthLayout>
   );
 }
