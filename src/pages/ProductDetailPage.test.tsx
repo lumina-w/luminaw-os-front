@@ -2,12 +2,13 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { LanguageProvider } from '../contexts/LanguageContext';
-import { ThemeProvider } from '../contexts/ThemeContext';
-import type { ProductCatalog, ProductDetail, ProductProfile } from '../types/api';
-import { ProductDetailPage } from './ProductDetailPage';
+import { LanguageProvider } from '@/contexts/LanguageContext';
+import { ThemeProvider } from '@/contexts/ThemeContext';
+import { ToastProvider } from '@/contexts/ToastContext';
+import type { ProductCatalog, ProductDetail, ProductProfile } from '@/types/api';
+import { ProductDetailPage } from '@/pages/ProductDetailPage';
 
-vi.mock('../contexts/AuthContext', () => ({
+vi.mock('@/contexts/AuthContext', () => ({
   useAuth: () => ({ auth: { user: { role: 'owner', permissions: { can_edit_crm: true } } } }),
 }));
 
@@ -198,11 +199,13 @@ function renderDetail(body: ProductDetail) {
   return render(
     <ThemeProvider>
       <LanguageProvider>
-        <MemoryRouter initialEntries={['/products/example-product']}>
-          <Routes>
-            <Route path="/products/:slug" element={<ProductDetailPage />} />
-          </Routes>
-        </MemoryRouter>
+        <ToastProvider>
+          <MemoryRouter initialEntries={['/products/example-product']}>
+            <Routes>
+              <Route path="/products/:slug" element={<ProductDetailPage />} />
+            </Routes>
+          </MemoryRouter>
+        </ToastProvider>
       </LanguageProvider>
     </ThemeProvider>,
   );
@@ -280,6 +283,40 @@ describe('ProductDetailPage fed by the product API', () => {
     expect(within(panel).getByText('Works offline')).toBeInTheDocument();
   });
 
+  it('offers the technical profile tab from the catalog replica', async () => {
+    const user = userEvent.setup();
+    renderDetail(
+      product(profile, {
+        ...catalog,
+        technical: {
+          commercial_status: 'beta',
+          in_production: true,
+          launched_on: null,
+          surfaces: [
+            {
+              code: 'app_prod',
+              environment: 'prod',
+              kind: 'app',
+              label: 'Production app',
+              url: 'https://app.example.test',
+              provider: 'vps',
+              service: null,
+              internal_port: null,
+              health_url: null,
+              repository: null,
+            },
+          ],
+          repositories: [],
+          stack: [],
+          updated_at: '2026-12-05T10:00:00Z',
+        },
+      }),
+    );
+    await user.click(await screen.findByRole('tab', { name: /technical profile/i }));
+    expect(screen.getByText('Production app')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /add surface/i })).toBeInTheDocument();
+  });
+
   it('says so when the product has not published its catalog', async () => {
     const user = userEvent.setup();
     renderDetail(product(null, null));
@@ -328,11 +365,13 @@ describe('ProductDetailPage links', () => {
     render(
       <ThemeProvider>
         <LanguageProvider>
-          <MemoryRouter initialEntries={['/products/example-product']}>
-            <Routes>
-              <Route path="/products/:slug" element={<ProductDetailPage />} />
-            </Routes>
-          </MemoryRouter>
+          <ToastProvider>
+            <MemoryRouter initialEntries={['/products/example-product']}>
+              <Routes>
+                <Route path="/products/:slug" element={<ProductDetailPage />} />
+              </Routes>
+            </MemoryRouter>
+          </ToastProvider>
         </LanguageProvider>
       </ThemeProvider>,
     );

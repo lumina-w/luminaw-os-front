@@ -26,6 +26,10 @@ export interface UserSummary {
   role: RoleName;
   /** Versioned URL of the profile photo, or null for initials. Absent from an older API. */
   photo_url?: string | null;
+  /** Saved interface language; empty follows the browser. */
+  language?: '' | 'en' | 'es';
+  /** IANA time zone the person reads dates in. */
+  timezone?: string;
   date_joined?: string;
   last_login?: string | null;
   /** pending, rejected and suspended accounts have no access yet. */
@@ -40,6 +44,57 @@ export interface UserSummary {
   /** Sections where the user's writes become approval requests. */
   requestable_sections: Section[];
   permissions: UserPermissions;
+}
+
+/** `/api/v1/profile/details/`: read-only facts the profile shows beyond the summary. */
+export type DocumentType = 'cc' | 'ce' | 'ti' | 'pa' | 'ppt';
+
+export interface ProfileDetails {
+  job_title: string;
+  id_document_type: DocumentType | '';
+  id_document: string;
+  phone: string;
+  birth_date: string | null;
+  departments: { key: string; label: string }[];
+  all_products: boolean;
+  products: { id: number; name: string }[];
+  sections: Section[];
+  requestable_sections: Section[];
+  can_request_changes: boolean;
+  account_status: AccountStatus;
+  date_joined: string;
+  last_login: string | null;
+  invited_by: string | null;
+  invited_at: string | null;
+  approved_at: string | null;
+  mfa_since: string | null;
+  password_changed_at: string | null;
+  language: '' | 'en' | 'es';
+  timezone: string;
+}
+
+export interface ProfileSession {
+  id: number;
+  user_agent: string;
+  created_at: string;
+  expires_at: string;
+  current: boolean;
+}
+
+export interface ProfileActivityItem {
+  kind: 'change' | 'sign_in';
+  action: string;
+  object_type: string;
+  object_label: string;
+  note: string;
+  at: string;
+}
+
+export interface ProfileActivityPage {
+  count: number;
+  page: number;
+  page_size: number;
+  results: ProfileActivityItem[];
 }
 
 export interface AuthState {
@@ -223,11 +278,74 @@ export interface CatalogFaq {
   updated_at: string;
 }
 
+export type TechnicalEnvironment = 'prod' | 'stg' | 'dev' | 'local';
+
+export interface TechnicalSurface {
+  code: string;
+  environment: TechnicalEnvironment;
+  kind: 'landing' | 'app' | 'api' | 'api_docs' | 'docs' | 'storybook' | 'admin' | 'other';
+  label: string;
+  url: string;
+  provider: 'vercel' | 'vps' | 'cloudflare' | 'github' | 'other' | null;
+  service: string | null;
+  internal_port: number | null;
+  health_url: string | null;
+  repository: string | null;
+}
+
+export interface TechnicalRepository {
+  code: string;
+  name: string;
+  role: 'backend' | 'frontend' | 'landing' | 'docs' | 'design_system' | 'infrastructure' | 'other';
+  url: string;
+  default_branch: string | null;
+  description: string | null;
+}
+
+export interface TechnicalStackItem {
+  code: string;
+  layer:
+    'backend' | 'frontend' | 'landing' | 'docs' | 'design_system' | 'infrastructure' | 'tooling';
+  category:
+    | 'language'
+    | 'framework'
+    | 'library'
+    | 'component_library'
+    | 'database'
+    | 'cache'
+    | 'queue'
+    | 'hosting'
+    | 'ci'
+    | 'monitoring'
+    | 'analytics'
+    | 'email'
+    | 'payments'
+    | 'design'
+    | 'testing'
+    | 'other';
+  name: string;
+  version: string | null;
+  url: string | null;
+  repository: string | null;
+}
+
+/** Producer-owned technical map (mikairo-back ADR 0017), written through `PATCH /products/<id>/technical/`. */
+export interface CatalogTechnical {
+  commercial_status: string | null;
+  in_production: boolean | null;
+  launched_on: string | null;
+  surfaces: TechnicalSurface[];
+  repositories: TechnicalRepository[];
+  stack: TechnicalStackItem[];
+  updated_at: string | null;
+}
+
 export interface ProductCatalog {
   product: CatalogProduct | null;
   features: CatalogFeature[];
   plans: CatalogPlan[];
   faqs: CatalogFaq[];
+  technical?: CatalogTechnical | null;
   updated_at: string | null;
   synced_at: string;
 }
@@ -850,6 +968,10 @@ export interface Person {
   id: number;
   kind: PrincipalKind;
   email: string;
+  /** Collaborators: initial of the first name plus the first surname; the email is it on the company domain. */
+  username: string;
+  first_name: string;
+  last_name: string;
   full_name: string;
   role: RoleName;
   status: AccountStatus;
@@ -857,7 +979,8 @@ export interface Person {
   products: number[] | null;
   sections: Section[] | null;
   can_request_changes: boolean;
-  department: string;
+  departments: string[];
+  job_title: string;
   mfa_enrolled: boolean;
   last_login: string | null;
   date_joined: string;
@@ -1332,7 +1455,14 @@ export interface FloorAgent {
   hands_off_to: number | null;
   default_repository: string;
   state: FloorAgentState;
-  run: { id: number; title: string; url: string; status: string; started_at: string } | null;
+  run: {
+    id: number;
+    title: string;
+    url: string;
+    status: string;
+    started_at: string;
+    repository?: string;
+  } | null;
 }
 
 export type AgentMessageKind =
@@ -2699,4 +2829,40 @@ export interface WorkflowOverview {
     inputs: Record<string, WorkflowInputSpec>;
   }[];
   runs: WorkflowRunRecord[];
+}
+
+export type AttentionSeverity = 'critical' | 'high' | 'medium' | 'low';
+export type AttentionArea = 'engineering' | 'security' | 'operations' | 'approvals' | 'work';
+
+export interface AttentionReason {
+  severity: AttentionSeverity;
+  action: string;
+  code: string;
+  params: Record<string, string | number | string[]>;
+}
+
+export interface AttentionItem {
+  key: string;
+  area: AttentionArea;
+  kind: string;
+  severity: AttentionSeverity;
+  action: string;
+  title: string;
+  url: string;
+  since: string;
+  product_id: number | null;
+  product_name: string;
+  repository: string;
+  number: number | null;
+  reasons: AttentionReason[];
+  snoozed_until: string | null;
+}
+
+export interface AttentionInbox {
+  generated_at: string;
+  total: number;
+  by_severity: Record<AttentionSeverity, number>;
+  by_area: Record<AttentionArea, number>;
+  by_product: { id: number | null; name: string; count: number }[];
+  items: AttentionItem[];
 }

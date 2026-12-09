@@ -1,5 +1,6 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { translations, type Locale, type Translations } from '../i18n/translations';
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { translations, type Locale, type Translations } from '@/i18n/translations';
+import { setOfflineMessages } from '@/lib/offline';
 
 interface LanguageContextValue {
   locale: Locale;
@@ -24,9 +25,11 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     document.documentElement.lang = locale;
     window.localStorage.setItem(STORAGE_KEY, locale);
+    const { requestRead, requestWrite, requestQueued } = translations[locale].offline;
+    setOfflineMessages({ read: requestRead, write: requestWrite, queued: requestQueued });
   }, [locale]);
 
-  const setLocale = (next: Locale) => setLocaleState(next);
+  const setLocale = useCallback((next: Locale) => setLocaleState(next), []);
   const toggleLocale = () => setLocaleState((prev) => (prev === 'en' ? 'es' : 'en'));
 
   return (

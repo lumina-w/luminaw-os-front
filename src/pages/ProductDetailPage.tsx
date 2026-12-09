@@ -1,5 +1,6 @@
-import { localizeSeededText } from '../i18n/translations';
-import { LoadingPage } from '../components/layout/LoadingPage';
+import { AttentionPanel } from '@/components/attention/AttentionPanel';
+import { localizeSeededText } from '@/i18n/translations';
+import { LoadingPage } from '@/components/layout/LoadingPage';
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import {
@@ -17,16 +18,17 @@ import {
   TextLink,
   type TabItem,
 } from '@lumina-w/w-ui';
-import { DeleteRecordDialog } from '../components/records/DeleteRecordDialog';
-import { EditLinkDialog } from '../components/records/EditLinkDialog';
-import { ResponsiveTabs } from '../components/layout/ResponsiveTabs';
-import { producerTabs } from '../components/products/producerTabs';
-import { useAuth } from '../contexts/AuthContext';
-import { ProductPlatformPanel } from './PlatformPages';
-import { useLanguage } from '../contexts/LanguageContext';
-import { ApiError, apiRequest } from '../lib/api';
-import { writeAccess } from '../lib/approvals';
-import type { ExternalLink, Product, ProductDetail, ProductProfile } from '../types/api';
+import { DeleteRecordDialog } from '@/components/records/DeleteRecordDialog';
+import { EditLinkDialog } from '@/components/records/EditLinkDialog';
+import { ResponsiveTabs } from '@/components/layout/ResponsiveTabs';
+import { producerTabs } from '@/components/products/producerTabs';
+import { TechnicalProfilePanel } from '@/components/products/TechnicalProfilePanel';
+import { useAuth } from '@/contexts/AuthContext';
+import { ProductPlatformPanel } from '@/pages/PlatformPages';
+import { useLanguage } from '@/contexts/LanguageContext';
+import { ApiError, apiRequest } from '@/lib/api';
+import { writeAccess } from '@/lib/approvals';
+import type { ExternalLink, Product, ProductDetail, ProductProfile } from '@/types/api';
 
 type ProductResult =
   { id: string; product: ProductDetail } | { id: string; error: 'detailError' | 'notFound' };
@@ -494,10 +496,30 @@ export function ProductDetailPage() {
         label={t.products.detailSections}
         items={[
           ...(snapshot
-            ? producerTabs({ snapshot, t, locale })
+            ? [
+                ...producerTabs({ snapshot, t, locale }),
+                {
+                  value: 'technical',
+                  label: t.technical.tab,
+                  icon: 'cpu' as const,
+                  content: (
+                    <TechnicalProfilePanel
+                      productId={product.id}
+                      technical={snapshot.catalog?.technical ?? null}
+                      canEdit={auth.user?.role === 'owner'}
+                    />
+                  ),
+                },
+              ]
             : product.clients
               ? tabs
               : tabs.filter((tab) => tab.value !== 'clients')),
+          {
+            value: 'attention',
+            label: t.attention.title,
+            icon: 'bell' as const,
+            content: <AttentionPanel product={product.id} />,
+          },
           ...(auth.user?.role === 'owner' || auth.user?.role === 'read_only'
             ? [
                 {
