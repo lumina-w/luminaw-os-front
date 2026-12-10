@@ -46,7 +46,7 @@ jobs:
       # The token reads @lumina-w/w-ui from GitHub Packages during the build
       # only; it is a build secret, never a layer.
       - name: Build image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           target: runtime
@@ -70,7 +70,7 @@ jobs:
 
       - name: Push image
         id: push
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           target: runtime

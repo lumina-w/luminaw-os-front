@@ -23,7 +23,7 @@ jobs:
       # The token reads @lumina-w/w-ui from GitHub Packages during the build
       # only; it is a build secret, never a layer.
       - name: Build the dev image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           build-args: NODE_VERSION=${{ env.NODE_VERSION }}
@@ -45,7 +45,7 @@ jobs:
             pnpm run build
           '
       - name: Build the runtime image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           build-args: NODE_VERSION=${{ env.NODE_VERSION }}
