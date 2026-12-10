@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
       - name: Read the Node version
         run: echo "NODE_VERSION=$(cat .nvmrc)" >> "$GITHUB_ENV"
       # The token reads @lumina-w/w-ui from GitHub Packages during the build
